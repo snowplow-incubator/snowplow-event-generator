@@ -10,7 +10,7 @@ jobs:
   prepare_release_pr:
     permissions:
       contents: write # push the release commit
-      pull-requests: write # open the release PR
+      pull-requests: read # check for an existing release PR
     if: ${{ contains(github.ref, 'refs/heads/release/') }}
     runs-on: ubuntu-latest
     steps:
@@ -46,10 +46,26 @@ jobs:
         github_token: ${{ secrets.GITHUB_TOKEN }}
         branch: ${{ github.ref }}
 
-    - name: Create PR
-      uses: repo-sync/pull-request@7e79a9f5dc3ad0ce53138f01df2fad14a04831c5 # v2.12.1
-      with:
-        destination_branch: "main"
-        pr_title: "Release ${{ steps.version.outputs.release_version }}"
-        pr_body: "Created by Github Actions"
-        github_token: ${{ secrets.GITHUB_TOKEN }}
+    - name: Link to open the release PR
+      # Actions may not open PRs (HCSEC-2026-64, ITSM-4191), so a person opens it from the link.
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        VERSION: ${{ steps.version.outputs.release_version }}
+      run: |
+        existing=$(gh pr list --base main --head "$GITHUB_REF_NAME" --state open --json url --jq '.[0].url')
+        if [ -n "$existing" ]; then
+          echo "A pull request already exists: $existing"
+        else
+          title="Release $VERSION"
+          url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${GITHUB_REF_NAME}?expand=1&title=$(jq -rn --arg t "$title" '$t|@uri')"
+          {
+            echo "### Open the PR"
+            echo ""
+            echo "The branch is pushed. [Open the PR]($url) and paste the description below."
+            echo ""
+            echo '````markdown'
+            echo "Created by Github Actions"
+            echo '````'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Open the PR::$url"
+        fi
